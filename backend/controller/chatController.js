@@ -19,7 +19,7 @@ exports.sendMessage = async (req, res) => {
       createdAt: saved.createdAt,
     };
 
-    req.app.get('io').emit('newMessage', data);   // sends to all connected clients
+    req.app.get('io').emit('newMessage', data); 
 
     res.status(201).json({ success: true, data });
   } catch (err) {
@@ -50,5 +50,22 @@ exports.getMessages = async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Could not load messages' });
+  }
+};
+
+exports.findUserByEmail = async (req, res) => {
+  try {
+    const email = String(req.query.email || '').trim().toLowerCase();
+    console.log('lookup email:', JSON.stringify(email));   
+
+    if (!email) return res.status(400).json({ message: 'Email is required' });
+
+    const user = await Users.findOne({ where: { email } });
+    if (!user) return res.status(404).json({ message: 'No user with that email' });
+
+    res.json({ data: { id: user.id, name: user.name, email: user.email } });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Could not look up user' });
   }
 };

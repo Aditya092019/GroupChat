@@ -11,6 +11,7 @@ router.post("/users/login", userRoutes.loginController);
 
 router.post('/chat/send', auth, chatController.sendMessage);
 router.get('/chat/messages', auth, chatController.getMessages);
+router.get('/chat/user', auth, chatController.findUserByEmail);
 
 
 module.exports = router;

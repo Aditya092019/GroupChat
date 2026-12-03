@@ -16,6 +16,14 @@ let messages = [];
 let unseen = 0;
 let lastRendered = { day: null, userId: null };
 
+const searchEmailEl = document.getElementById('search-email');
+const joinBtn = document.getElementById('join-btn');
+const leaveBtn = document.getElementById('leave-btn');
+const roomLabel = document.getElementById('room-label');
+
+let socket = null;
+let currentRoomId = null;
+let currentOtherId = null;
 
 const NEAR_BOTTOM_PX = 80;
 const isNearBottom = () =>
@@ -162,6 +170,10 @@ async function send() {
   inputEl.value = '';
   autoGrow();
   inputEl.focus();
+  if (currentRoomId) {
+    socket.emit('send_message', { room: currentRoomId,message: text });
+    return;
+  }
 
   try {
     const msg = await postMessage(text);
@@ -202,20 +214,51 @@ async function fetchOlderMessages(oldest) {
 }
 
 
-const getRoomId = (a, b) =>
-  [a.trim().toLowerCase(), b.trim().toLowerCase()].sort().join('_');
+  const getRoomId = (a, b) =>
+    [a.trim().toLowerCase(), b.trim().toLowerCase()].sort().join('_');
 
-joinBtn.addEventListener('click', () => {
-  const otherEmail = searchEmailEl.value.trim();
-  const myEmail = currentUser.email || localStorage.getItem('email');
-  if (!otherEmail || !myEmail) return alert('Enter an email to chat with');
-  const roomId = getRoomId(myEmail, otherEmail);
-  if (roomId === currentRoomId) return;
-  if (currentRoomId) socket.emit('leave_room', currentRoomId);
-  currentRoomId = roomId;
-  socket.emit('join_room', roomId);
-  resetView(); 
-});
+  function resetView() {
+    messages = [];
+    unseen = 0;
+    jumpBtn.hidden = true;
+    messagesEl.querySelectorAll('.msg, .day').forEach(n => n.remove());
+  }
+
+  async function verifyUser(email) {
+    const res = await fetch(`${API_URL}/chat/user?email=${encodeURIComponent(email)}`, {
+      headers: authHeaders(),
+    });
+    handleAuthFailure(res);
+    const text = await res.text();
+    console.log('verifyUser ->', res.status, text);
+    let body = {};
+    try { body = JSON.parse(text); } catch {}
+    if (!res.ok) throw new Error(body.message || `Request failed (${res.status})`);
+    return body.data;
+  }
+  
+  joinBtn.addEventListener('click', async () => {
+    const otherEmail = searchEmailEl.value.trim();
+    if (!otherEmail) return alert('Enter an email to chat with');
+
+    joinBtn.disabled = true;
+    try {
+      const other = await verifyUser(otherEmail);   // must return { id, name, email }
+      if (other.id === currentUser.id) return alert('Pick a different user');
+
+      socket.emit('join_room', { otherUserId: other.id });
+    } catch (err) {
+      alert(err.message || 'Could not start chat');
+    } finally {
+      joinBtn.disabled = false;
+    }
+  });
+
+  leaveBtn.addEventListener('click', () => {
+    if (currentRoomId) socket.emit('leave_room', currentRoomId);
+    currentRoomId = null;
+    location.reload();
+  });
 
 
 async function init() {
@@ -235,10 +278,27 @@ async function init() {
   }
   scrollToBottom(false);
   autoGrow();
-  const socket = io(API_URL, { auth: { token: getToken() } });
-  socket.on('connect', () => console.log('Connected to server:', socket.id));
+  socket = io(API_URL, { auth: { token: getToken() } });
+
+  socket.on('connect', () => {
+  console.log('Connected to server:', socket.id);
+  if (currentOtherId) socket.emit('join_room', { otherUserId: currentOtherId });
+  });
   socket.on('disconnect', () => console.log('Disconnected from server'));
   socket.on('connect_error', (err) => console.log('Socket error:', err.message));
+
+  socket.on('room_joined', ({ room, other }) => {
+  currentOtherId = other.id;
+  if (room === currentRoomId) return;         
+
+  if (currentRoomId) socket.emit('leave_room', currentRoomId);
+  currentRoomId = room;
+
+  resetView();
+  roomLabel.textContent = `Chatting with ${other.name || other.email}`;
+  leaveBtn.hidden = false;
+  });
+
   socket.on('new_message', (msg) => { if (msg.roomId === currentRoomId) appendMessage(msg); });
   socket.on('newMessage', (msg) => { if (!currentRoomId) appendMessage(msg); });
 }
